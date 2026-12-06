@@ -5,6 +5,7 @@ import Darwin
 /// Terminals whose foreground program can drive Terminal Rules.
 enum Terminal: String, CaseIterable {
     case herdr = "dev.herdr.app"
+    case rex = "com.superlogical.rex"
     case ghostty = "com.mitchellh.ghostty"
     case iterm = "com.googlecode.iterm2"
     case terminalApp = "com.apple.Terminal"
@@ -20,6 +21,8 @@ enum Terminal: String, CaseIterable {
         switch self {
         case .herdr:
             return "Herdr"
+        case .rex:
+            return "Rex"
         case .ghostty:
             return "Ghostty"
         case .iterm:
@@ -52,6 +55,11 @@ extension Terminal {
     /// The tty a refresh reads again, nil when none is remembered. Call on `TerminalProcess.queue`.
     var focusedTTY: String? { Self.focusedTTYs[self]?.path }
 
+    /// Forgets the cached tty so the next refresh probes the terminal again. Call on `TerminalProcess.queue`.
+    func clearFocusedTTY() {
+        Self.focusedTTYs[self] = nil
+    }
+
     /// Marks whether this terminal's floating panel has focus and forgets the
     /// focused tty, which belonged to the other side. Call on `TerminalProcess.queue`.
     func setPanelFocused(_ isFocused: Bool) {
@@ -67,8 +75,10 @@ extension Terminal {
     /// it and reads nothing, in no known pane. Call on `TerminalProcess.queue`.
     func focusedProgram(onTTY tty: String?, pane: String? = nil, pid: pid_t) -> TerminalReading {
         Self.focusedTTYs[self] = tty.map { (pid, $0, pane) }
-        return tty.map { TerminalProcess.foregroundProgram(onTTY: $0, pane: pane, watchHerdrJobs: self == .herdr) }
+        var reading = tty.map { TerminalProcess.foregroundProgram(onTTY: $0, pane: pane, watchHerdrJobs: self == .herdr) }
             ?? TerminalReading(program: nil, pane: nil)
+        if self == .rex { reading.trail.rex = true }
+        return reading
     }
 
     /// Refresh the cached tty for this process. Herdr's mod supplies
@@ -80,7 +90,9 @@ extension Terminal {
         let cached = Self.focusedTTYs[self].flatMap { $0.pid == pid ? $0 : nil }
         IndicatorDiagnostics.record("terminal.refresh bundle=\(rawValue) tty=\(cached?.path ?? "-")")
         if let cached {
-            return TerminalProcess.foregroundProgram(onTTY: cached.path, pane: cached.pane, watchHerdrJobs: self == .herdr)
+            var reading = TerminalProcess.foregroundProgram(onTTY: cached.path, pane: cached.pane, watchHerdrJobs: self == .herdr)
+            if self == .rex { reading.trail.rex = true }
+            return reading
         }
         return self == .herdr ? nil : TerminalProbe.program(self, pid: pid)
     }
