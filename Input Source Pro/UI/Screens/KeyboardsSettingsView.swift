@@ -64,7 +64,7 @@ struct KeyboardsSettingsView: View {
             }
             .padding()
         }
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
     }
     
     @ViewBuilder
@@ -142,16 +142,18 @@ struct KeyboardsSettingsView: View {
                         badge: .init(
                             glyph: currentFunctionKeyMode.badgeGlyph,
                             title: currentFunctionKeyMode.displayName
-                        )
+                        ),
+                        customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
+                        opacity: preferencesVM.preferences.indicatorOpacity
                     ))
 
                     QuestionMark {
                         Text("Toggle Function Keys Description".i18n())
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .font(.body)
+                            .lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: 220, alignment: .leading)
-                            .padding(12)
+                            .frame(width: 280, alignment: .leading)
+                            .padding(14)
                     }
                 }
 

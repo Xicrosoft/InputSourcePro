@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ApplicationPicker: View {
     @Binding var selectedApp: Set<AppRule>
+    var listWidth: CGFloat = 270
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -12,20 +13,31 @@ struct ApplicationPicker: View {
     let keyboardIconSize: CGFloat = 16
 
     var body: some View {
+        let activeColumns = RuleActiveIconColumns(
+            hideIndicator: appCustomizations.contains { $0.hideIndicator },
+            forceEnglishPunctuation: appCustomizations.contains { $0.forceEnglishPunctuation },
+            restoreStrategy: appCustomizations.contains { $0.doNotRestoreKeyboard || $0.doRestoreKeyboard },
+            functionKeyMode: appCustomizations.contains { $0.functionKeyMode != nil },
+            forcedKeyboard: appCustomizations.contains { $0.forcedKeyboard != nil }
+        )
+        let alignIcons = activeColumns.shouldAlign(inListWidth: listWidth)
+
         VStack(spacing: 0) {
             List(appCustomizations, id: \.self, selection: $selectedApp) { app in
                 ApplicationPickerRow(
                     app: app,
                     isSelected: selectedApp.contains(app),
+                    alignIcons: alignIcons,
+                    activeColumns: activeColumns,
                     appIconSize: appIconSize,
                     keyboardIconSize: keyboardIconSize
                 )
             }
-            .listRowInsets(EdgeInsets())
+            .hideRuleListScrollBackground()
         }
         .onAppear {
-            if let app = appCustomizations.first {
-                selectedApp.update(with: app)
+            if selectedApp.isEmpty, let app = appCustomizations.first {
+                selectedApp = [app]
             }
         }
     }
@@ -37,11 +49,21 @@ private struct ApplicationPickerRow: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     let isSelected: Bool
+    let alignIcons: Bool
+    let activeColumns: RuleActiveIconColumns
     let appIconSize: CGFloat
     let keyboardIconSize: CGFloat
 
     var body: some View {
         HStack {
+            Toggle("", isOn: Binding(
+                get: { !app.disabled },
+                set: { isEnabled in
+                    preferencesVM.setDisabled(app, !isEnabled)
+                }
+            ))
+            .labelsHidden()
+
             if let image = app.image {
                 SwiftUI.Image(nsImage: image)
                     .resizable()
@@ -55,50 +77,83 @@ private struct ApplicationPickerRow: View {
             Text(app.displayName)
                 .lineLimit(1)
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            if app.hideIndicator {
-                RuleSettingIcon(systemName: "eye.slash.circle.fill", color: .gray)
-                    .opacity(0.7)
-            }
+            HStack(spacing: 6) {
+                let hasWarning = preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId)
 
-            if app.forceEnglishPunctuation {
-                RuleSettingIcon(text: "Aa", color: .orange)
-                    .opacity(0.7)
-            }
-
-            if preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId) {
-                RuleSettingIcon(
-                    systemName: "exclamationmark.triangle.fill",
-                    color: Color(red: 1.0, green: 0.84, blue: 0.0)
-                )
-            }
-
-            if preferencesVM.preferences.isRestorePreviouslyUsedInputSource {
-                if app.doNotRestoreKeyboard {
-                    RuleSettingIcon(systemName: "d.circle.fill", color: isSelected ? .primary : .green)
-                        .opacity(isSelected ? 0.7 : 1.0)
+                RuleIconSlot(isVisible: app.hideIndicator, aligned: alignIcons && activeColumns.hideIndicator) {
+                    RuleSettingIcon(
+                        systemName: "eye.slash.circle.fill",
+                        color: isSelected ? .primary : RuleSettingIconStyle.indicatorColor
+                    )
+                    .opacity(isSelected ? 0.92 : 0.85)
                 }
-            } else {
-                if app.doRestoreKeyboard {
-                    RuleSettingIcon(systemName: "arrow.uturn.left.circle.fill", color: isSelected ? .primary : .blue)
-                        .opacity(isSelected ? 0.7 : 1.0)
+
+                RuleIconSlot(isVisible: app.forceEnglishPunctuation, aligned: alignIcons && activeColumns.forceEnglishPunctuation) {
+                    RuleSettingIcon(
+                        systemName: "circle.lefthalf.filled",
+                        color: isSelected ? .primary : RuleSettingIconStyle.punctuationColor
+                    )
+                    .opacity(isSelected ? 0.92 : 0.85)
+                }
+
+                RuleIconSlot(isVisible: app.doNotRestoreKeyboard || app.doRestoreKeyboard, aligned: alignIcons && activeColumns.restoreStrategy) {
+                    if app.doNotRestoreKeyboard {
+                        RuleSettingIcon(
+                            systemName: KeyboardRestoreStrategy.UseDefaultKeyboardInstead.systemImageName,
+                            color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
+                        )
+                        .opacity(isSelected ? 0.92 : 0.85)
+                    } else if app.doRestoreKeyboard {
+                        RuleSettingIcon(
+                            systemName: KeyboardRestoreStrategy.RestorePreviouslyUsedOne.systemImageName,
+                            color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
+                        )
+                        .opacity(isSelected ? 0.92 : 0.85)
+                    }
+                }
+
+                RuleIconSlot(isVisible: app.functionKeyMode != nil, aligned: alignIcons && activeColumns.functionKeyMode) {
+                    if let functionKeyMode = app.functionKeyMode {
+                        if functionKeyMode == .functionKeys {
+                            RuleSettingIcon(
+                                circledSystemName: "fn",
+                                color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            )
+                            .opacity(isSelected ? 0.92 : 0.85)
+                        } else {
+                            RuleSettingIcon(
+                                systemName: "play.circle.fill",
+                                color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            )
+                            .opacity(isSelected ? 0.92 : 0.85)
+                        }
+                    }
+                }
+
+                if hasWarning && app.forcedKeyboard != nil {
+                    RuleWarningIcon()
+                }
+
+                if let forcedKeyboard = app.forcedKeyboard {
+                    InputSourceIconView(inputSource: forcedKeyboard, height: keyboardIconSize)
+                        .foregroundColor(.primary)
+                        .opacity(isSelected ? 0.92 : 0.85)
+                        .frame(width: 22, height: RuleSettingIconStyle.size, alignment: .center)
+                } else if hasWarning {
+                    RuleWarningIcon()
+                        .frame(
+                            width: (alignIcons && activeColumns.forcedKeyboard) ? 22 : RuleSettingIconStyle.size,
+                            height: RuleSettingIconStyle.size,
+                            alignment: .center
+                        )
+                } else if alignIcons && activeColumns.forcedKeyboard {
+                    Color.clear
+                        .frame(width: 22, height: RuleSettingIconStyle.size)
                 }
             }
-
-            if let functionKeyMode = app.functionKeyMode {
-                let systemName = functionKeyMode == .functionKeys ? "keyboard" : "sun.max"
-                RuleSettingIcon(systemName: systemName)
-                    .opacity(0.7)
-            }
-
-            if let icon = app.forcedKeyboard?.icon {
-                SwiftUI.Image(nsImage: icon)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: keyboardIconSize, height: keyboardIconSize)
-                    .opacity(0.7)
-            }
+            .fixedSize()
         }
         .help(app.displayName)
     }

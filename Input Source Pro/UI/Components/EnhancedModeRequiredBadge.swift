@@ -9,8 +9,10 @@ struct EnhancedModeRequiredBadge: View {
     var body: some View {
         Button(action: enableEnhancedMode) {
             Text("Enhanced Mode Required".i18n())
+                .lineLimit(1)
         }
         .buttonStyle(EnhanceModeRequiredButtonStyle())
+        .fixedSize()
         .disabled(preferencesVM.preferences.isEnhancedModeEnabled)
         .accessibilityHidden(preferencesVM.preferences.isEnhancedModeEnabled)
         .opacity(preferencesVM.preferences.isEnhancedModeEnabled ? 0 : 1)
@@ -34,12 +36,12 @@ struct EnhancedModeRequiredBadge: View {
 struct EnhanceModeRequiredButtonStyle: ButtonStyle {
     func makeBody(configuration: Self.Configuration) -> some View {
         configuration.label
-            .font(.system(size: 10))
-            .padding(.horizontal, 4)
-            .padding(.vertical, 3)
+            .font(.footnote)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
             .background(Color.yellow)
-            .foregroundColor(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .contentShape(Rectangle())
+            .foregroundColor(Color.black.opacity(0.85))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }

@@ -82,6 +82,12 @@ final class PreferencesVM: ObservableObject {
     @Published
     var canChecksForUpdates = false
 
+    @Published
+    var availableUpdateVersion: String? = nil
+
+    @Published
+    var updateCheckFrequency: UpdateCheckFrequency = .daily
+
     init(permissionsVM: PermissionsVM, container: NSPersistentContainer) {
         self.permissionsVM = permissionsVM
         self.container = container
@@ -201,11 +207,25 @@ extension PreferencesVM {
 
 extension PreferencesVM {
     private func setupAutoUpdate() {
+        updateChannel.onValidUpdateFound = { [weak self] version in
+            self?.availableUpdateVersion = version
+        }
+        updateChannel.onNoUpdateFound = { [weak self] in
+            self?.availableUpdateVersion = nil
+        }
+
         updaterController = SPUStandardUpdaterController(
             startingUpdater: true,
             updaterDelegate: updateChannel,
             userDriverDelegate: nil
         )
+
+        if let updater = updaterController?.updater {
+            updateCheckFrequency = UpdateCheckFrequency.from(
+                automaticallyChecks: updater.automaticallyChecksForUpdates,
+                interval: updater.updateCheckInterval
+            )
+        }
 
         updaterController?.updater
             .publisher(for: \.sessionInProgress)
@@ -216,7 +236,17 @@ extension PreferencesVM {
         updaterController?.updater
             .publisher(for: \.automaticallyChecksForUpdates)
             .removeDuplicates()
-            .assign(to: &$automaticallyChecksForUpdates)
+            .sink { [weak self] autoChecks in
+                guard let self else { return }
+                self.automaticallyChecksForUpdates = autoChecks
+                if let interval = self.updaterController?.updater.updateCheckInterval {
+                    self.updateCheckFrequency = UpdateCheckFrequency.from(
+                        automaticallyChecks: autoChecks,
+                        interval: interval
+                    )
+                }
+            }
+            .store(in: cancelBag)
 
         $automaticallyChecksForUpdates
             .dropFirst()
@@ -237,6 +267,45 @@ extension PreferencesVM {
         if !updater.sessionInProgress {
             isUserInitiatedUpdateSessionInProgress = false
         }
+    }
+
+    func setUpdateCheckFrequency(_ frequency: UpdateCheckFrequency) {
+        updateCheckFrequency = frequency
+        guard let updater = updaterController?.updater else { return }
+        updater.automaticallyChecksForUpdates = (frequency != .manual)
+        if frequency != .manual {
+            updater.updateCheckInterval = TimeInterval(frequency.rawValue)
+        }
+    }
+}
+
+enum UpdateCheckFrequency: Int, CaseIterable, Identifiable {
+    case manual = 0
+    case daily = 86400
+    case weekly = 604800
+    case monthly = 2592000
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .manual:
+            return "Manually".i18n()
+        case .daily:
+            return "Daily".i18n()
+        case .weekly:
+            return "Weekly".i18n()
+        case .monthly:
+            return "Monthly".i18n()
+        }
+    }
+
+    static func from(automaticallyChecks: Bool, interval: TimeInterval) -> UpdateCheckFrequency {
+        guard automaticallyChecks else { return .manual }
+        let candidates: [UpdateCheckFrequency] = [.daily, .weekly, .monthly]
+        return candidates.min {
+            abs(Double($0.rawValue) - interval) < abs(Double($1.rawValue) - interval)
+        } ?? .daily
     }
 }
 
@@ -398,8 +467,11 @@ struct Preferences {
         static let indicatorPosition = "indicatorPosition"
         static let indicatorPositionAlignment = "indicatorPositionAlignment"
         static let indicatorPositionSpacing = "indicatorPositionSpacing"
+        static let indicatorCustomSpacing = "indicatorCustomSpacing"
 
         static let indicatorSize = "indicatorSize"
+        static let indicatorCustomSize = "indicatorCustomSize"
+        static let indicatorOpacity = "indicatorOpacity"
         static let isShowCapsLockStatus = "isShowCapsLockStatus"
         static let indicatorInfo = "indicatorInfo"
     }
@@ -600,6 +672,12 @@ struct Preferences {
     @CodableUserDefault(Preferences.Key.indicatorSize)
     var indicatorSize = IndicatorSize.medium
 
+    @UserDefault(Preferences.Key.indicatorCustomSize)
+    var indicatorCustomSize: Double = 0
+
+    @UserDefault(Preferences.Key.indicatorOpacity)
+    var indicatorOpacity: Double = 1.0
+
     @UserDefault(Preferences.Key.isAutoAppearanceMode)
     var isAutoAppearanceMode = true
 
@@ -629,6 +707,17 @@ struct Preferences {
 
     @CodableUserDefault(Preferences.Key.indicatorPositionSpacing)
     var indicatorPositionSpacing = IndicatorPosition.Spacing.s
+
+    @UserDefault(Preferences.Key.indicatorCustomSpacing)
+    var indicatorCustomSpacing: Double = -1
+
+    var effectiveIndicatorSizeHeight: Double {
+        indicatorCustomSize > 0 ? indicatorCustomSize : (indicatorSize ?? .medium).baseHeight
+    }
+
+    var effectiveIndicatorSpacingRatio: Double {
+        indicatorCustomSpacing >= 0 ? indicatorCustomSpacing : (indicatorPositionSpacing ?? .s).ratio
+    }
 }
 
 extension Preferences {
@@ -758,7 +847,15 @@ extension PreferencesVM {
 
 extension PreferencesVM {
     func functionKeyMode(for appKind: AppKind) -> FKeyMode {
-        if let appMode = getAppCustomization(app: appKind.getApp())?.functionKeyMode {
+        if let browserMode = appKind.getBrowserInfo()?.rule?.functionKeyMode {
+            return browserMode
+        }
+
+        if let terminalMode = appKind.getTerminalInfo()?.rule?.functionKeyMode {
+            return terminalMode
+        }
+
+        if let appMode = getActiveAppCustomization(app: appKind.getApp())?.functionKeyMode {
             return appMode
         }
 
@@ -810,7 +907,13 @@ extension PreferencesVM {
             return true
         }
 
-        return getAppCustomization(app: appKind.getApp())?.hideIndicator == true
+        if let terminalRule = appKind.getTerminalInfo()?.rule,
+           terminalRule.hideIndicator
+        {
+            return true
+        }
+
+        return getActiveAppCustomization(app: appKind.getApp())?.hideIndicator == true
     }
 
     func needDisplayEnhancedModePrompt(bundleIdentifier: String?) -> Bool {
@@ -822,6 +925,8 @@ extension PreferencesVM {
 final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     static let preferenceKey = "receivesBetaUpdates"
     private let defaults: UserDefaults
+    var onValidUpdateFound: ((String) -> Void)?
+    var onNoUpdateFound: (() -> Void)?
 
     init(defaults: UserDefaults = .standard, isBetaBuild: Bool = Bundle.main.isBetaBuild) {
         self.defaults = defaults
@@ -842,5 +947,18 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     func feedURLString(for updater: SPUUpdater) -> String? {
         feedURL
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        let version = item.displayVersionString
+        Task { @MainActor [weak self] in
+            self?.onValidUpdateFound?(version)
+        }
+    }
+
+    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        Task { @MainActor [weak self] in
+            self?.onNoUpdateFound?()
+        }
     }
 }

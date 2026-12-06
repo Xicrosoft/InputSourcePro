@@ -193,7 +193,10 @@ extension IndicatorWindowController {
                 size: preferences.indicatorSize ?? .medium,
                 bgColor: self.preferencesVM.getBgNSColor(inputSource),
                 textColor: self.preferencesVM.getTextNSColor(inputSource),
-                showsCapsLock: preferences.isShowCapsLockStatus && isCapsLockOn
+                showsCapsLock: preferences.isShowCapsLockStatus && isCapsLockOn,
+                appearanceMode: preferences.isAutoAppearanceMode ? nil : preferences.appearanceMode,
+                customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
+                opacity: preferences.indicatorOpacity
             )
         }
         .eraseToAnyPublisher()

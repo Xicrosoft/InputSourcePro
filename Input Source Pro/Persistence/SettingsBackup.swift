@@ -145,6 +145,8 @@ struct SettingsBackupPreferences: Codable {
     var isShowCapsLockStatus: Bool?
     var indicatorInfo: IndicatorInfo?
     var indicatorSize: IndicatorSize?
+    var indicatorCustomSize: Double?
+    var indicatorOpacity: Double?
     var isAutoAppearanceMode: Bool?
     var appearanceMode: Preferences.AppearanceMode?
     var indicatorBackground: IndicatorColor?
@@ -155,6 +157,7 @@ struct SettingsBackupPreferences: Codable {
     var indicatorPosition: IndicatorPosition?
     var indicatorPositionAlignment: IndicatorPosition.Alignment?
     var indicatorPositionSpacing: IndicatorPosition.Spacing?
+    var indicatorCustomSpacing: Double?
 
     init() {}
 
@@ -210,6 +213,8 @@ struct SettingsBackupPreferences: Codable {
         isShowCapsLockStatus = preferences.isShowCapsLockStatus
         indicatorInfo = preferences.indicatorInfo
         indicatorSize = preferences.indicatorSize
+        indicatorCustomSize = preferences.indicatorCustomSize
+        indicatorOpacity = preferences.indicatorOpacity
         isAutoAppearanceMode = preferences.isAutoAppearanceMode
         appearanceMode = preferences.appearanceMode
         indicatorBackground = preferences.indicatorBackground
@@ -220,6 +225,7 @@ struct SettingsBackupPreferences: Codable {
         indicatorPosition = preferences.indicatorPosition
         indicatorPositionAlignment = preferences.indicatorPositionAlignment
         indicatorPositionSpacing = preferences.indicatorPositionSpacing
+        indicatorCustomSpacing = preferences.indicatorCustomSpacing
     }
 
     func apply(to preferences: inout Preferences) {
@@ -303,7 +309,14 @@ struct SettingsBackupPreferences: Codable {
         if let enabledTerminals { preferences.enabledTerminals = enabledTerminals }
         if let isShowCapsLockStatus { preferences.isShowCapsLockStatus = isShowCapsLockStatus }
         if let indicatorInfo { preferences.indicatorInfo = indicatorInfo }
-        if let indicatorSize { preferences.indicatorSize = indicatorSize }
+        if let indicatorSize {
+            preferences.indicatorSize = indicatorSize
+            if indicatorCustomSize == nil {
+                preferences.indicatorCustomSize = 0
+            }
+        }
+        if let indicatorCustomSize { preferences.indicatorCustomSize = indicatorCustomSize }
+        if let indicatorOpacity { preferences.indicatorOpacity = indicatorOpacity }
         if let isAutoAppearanceMode { preferences.isAutoAppearanceMode = isAutoAppearanceMode }
         if let appearanceMode { preferences.appearanceMode = appearanceMode }
         if let indicatorBackground { preferences.indicatorBackground = indicatorBackground }
@@ -317,7 +330,13 @@ struct SettingsBackupPreferences: Codable {
         }
         if let indicatorPosition { preferences.indicatorPosition = indicatorPosition }
         if let indicatorPositionAlignment { preferences.indicatorPositionAlignment = indicatorPositionAlignment }
-        if let indicatorPositionSpacing { preferences.indicatorPositionSpacing = indicatorPositionSpacing }
+        if let indicatorPositionSpacing {
+            preferences.indicatorPositionSpacing = indicatorPositionSpacing
+            if indicatorCustomSpacing == nil {
+                preferences.indicatorCustomSpacing = -1
+            }
+        }
+        if let indicatorCustomSpacing { preferences.indicatorCustomSpacing = indicatorCustomSpacing }
     }
 }
 
@@ -325,6 +344,7 @@ struct SettingsBackupAppRule: Codable {
     let bundleId: String?
     let bundleName: String?
     let createdAt: Date?
+    let disabled: Bool?
     let doNotRestoreKeyboard: Bool?
     let doRestoreKeyboard: Bool?
     let forceEnglishPunctuation: Bool?
@@ -338,6 +358,7 @@ struct SettingsBackupAppRule: Codable {
         bundleId = rule.bundleId
         bundleName = rule.bundleName
         createdAt = rule.createdAt
+        disabled = rule.disabled
         doNotRestoreKeyboard = rule.doNotRestoreKeyboard
         doRestoreKeyboard = rule.doRestoreKeyboard
         forceEnglishPunctuation = rule.forceEnglishPunctuation
@@ -354,6 +375,7 @@ struct SettingsBackupAppRule: Codable {
         bundleId = try container.decodeIfPresent(String.self, forKey: .bundleId)
         bundleName = try container.decodeIfPresent(String.self, forKey: .bundleName)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
         forceEnglishPunctuation = try container.decodeIfPresent(Bool.self, forKey: .forceEnglishPunctuation)
         functionKeyModeRaw = try container.decodeIfPresent(String.self, forKey: .functionKeyModeRaw)
         hideIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideIndicator)
@@ -382,6 +404,7 @@ struct SettingsBackupAppRule: Codable {
         try container.encodeIfPresent(bundleId, forKey: .bundleId)
         try container.encodeIfPresent(bundleName, forKey: .bundleName)
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(disabled, forKey: .disabled)
         try container.encodeIfPresent(doNotRestoreKeyboard, forKey: .doNotRestoreKeyboard)
         try container.encodeIfPresent(doRestoreKeyboard, forKey: .doRestoreKeyboard)
         try container.encodeIfPresent(forceEnglishPunctuation, forKey: .forceEnglishPunctuation)
@@ -397,6 +420,7 @@ struct SettingsBackupAppRule: Codable {
         rule.bundleId = bundleId
         rule.bundleName = bundleName
         rule.createdAt = createdAt
+        rule.disabled = disabled ?? false
         rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
         rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
@@ -411,6 +435,7 @@ struct SettingsBackupAppRule: Codable {
         case bundleId
         case bundleName
         case createdAt
+        case disabled
         case doNotRestoreKeyboard
         case doRestoreKeyboard
         case forceEnglishPunctuation
@@ -426,6 +451,8 @@ struct SettingsBackupAppRule: Codable {
 struct SettingsBackupBrowserRule: Codable {
     let createdAt: Date?
     let disabled: Bool?
+    let forceEnglishPunctuation: Bool?
+    let functionKeyModeRaw: String?
     let hideIndicator: Bool?
     let inputSourceId: String?
     let keyboardRestoreStrategyRaw: String?
@@ -436,6 +463,8 @@ struct SettingsBackupBrowserRule: Codable {
     init(_ rule: BrowserRule) {
         createdAt = rule.createdAt
         disabled = rule.disabled
+        forceEnglishPunctuation = rule.forceEnglishPunctuation
+        functionKeyModeRaw = rule.functionKeyModeRaw
         hideIndicator = rule.hideIndicator
         inputSourceId = rule.inputSourceId
         keyboardRestoreStrategyRaw = rule.keyboardRestoreStrategyRaw
@@ -448,6 +477,8 @@ struct SettingsBackupBrowserRule: Codable {
         let rule = BrowserRule(context: context)
         rule.createdAt = createdAt
         rule.disabled = disabled ?? false
+        rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
+        rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
         rule.inputSourceId = inputSourceId
         rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategyRaw
